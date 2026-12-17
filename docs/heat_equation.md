@@ -23,17 +23,7 @@ The neural network accepts four input variables and predicts one temperature val
 
 For a three-dimensional solid with constant, isotropic thermal conductivity:
 
-\[
-\rho c_p \frac{\partial T}{\partial t}
-=
-k\left(
-\frac{\partial^2 T}{\partial x^2}
-+
-\frac{\partial^2 T}{\partial y^2}
-+
-\frac{\partial^2 T}{\partial z^2}
-\right)+Q
-\]
+![alt text](image-2.png)
 
 Where:
 
@@ -46,13 +36,25 @@ Where:
 
 This equation describes transient heat conduction in a solid.
 
+### 3.1 Two-Dimensional Transient Heat Equation
+
+For a two-dimensional solid with constant, isotropic thermal conductivity:
+
+![alt text](image.png)
+
+Where:
+- `x`: Spatial coordinate in the x direction (m)
+- `y`: Spatial coordinate in the y direction (m)
+- `t`: Time (s)
+- `T`: Temperature (K)
+
+This formulation considers heat conduction along two spatial dimensions, x and y, while excluding variation in the z direction.
+
+**Note:** The current AeroTwin implementation uses the three-dimensional formulation with inputs x, y, z and t. The two-dimensional equation is included as a mathematical reference, not as a second implemented model.
+
 ## 4. PINN Temperature Function
 
 The neural network represents the temperature function:
-
-\[
-T_\theta = T_\theta(x,y,z,t)
-\]
 
 The implemented PyTorch network is located at:
 
@@ -74,31 +76,7 @@ The network is a baseline architecture and has not yet been trained.
 
 The governing equation is rearranged to calculate the physics residual:
 
-\[
-r_\theta =
-\rho c_p \frac{\partial T_\theta}{\partial t}
--
-k\left(
-\frac{\partial^2 T_\theta}{\partial x^2}
-+
-\frac{\partial^2 T_\theta}{\partial y^2}
-+
-\frac{\partial^2 T_\theta}{\partial z^2}
-\right)-Q
-\]
-
-An ideal solution satisfies:
-
-\[
-r_\theta \approx 0
-\]
-
-The physics loss is calculated using the mean squared residual:
-
-\[
-L_{\text{physics}}=\operatorname{mean}(r_\theta^2)
-\]
-
+![alt text](image-1.png)
 ## 6. PyTorch Autograd Implementation
 
 The physics residual is implemented in:
@@ -172,7 +150,6 @@ Checks:
 Total: 3 tests passed.
 
 These tests verify the implementation and its differentiability. They do not establish that a trained model accurately predicts real turbine blade temperatures.
-
 ## 9. Pending Project Parameters
 
 The official project document does not specify:
