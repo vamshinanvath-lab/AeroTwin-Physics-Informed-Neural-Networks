@@ -186,3 +186,101 @@ These parameters must be confirmed with the mentor or established as clearly doc
 - Develop the initial React and Three.js turbine blade visualization.
 
 **Current status:** The baseline temperature network, heat-equation residual, initial tests and dashboard prototype have been implemented. Model training and physical validation remain pending.
+
+## Weighted-Loss Training Experiment
+
+Two DeepXDE PINN models were evaluated using the same 2,000 randomly sampled unseen points and the analytical heat-equation solution.
+
+### Training configuration
+
+- Optimizer: Adam
+- Learning rate: 0.001
+- Iterations: 1,000
+- Original loss weights: Default equal weighting
+- Weighted loss configuration: [1.0, 10.0, 10.0]
+
+### Evaluation results
+
+| Metric | Original Model | Weighted Model |
+|---|---:|---:|
+| MAE | 0.04840145 | 0.03046718 |
+| RMSE | 0.06640857 | 0.03990680 |
+| Relative L2 Error | 0.39452518 | 0.23708140 |
+| Maximum Absolute Error | 0.40904308 | 0.19048501 |
+
+The weighted-loss model achieved approximately 39.9% lower relative L2 error than the original model.
+
+### Conclusion
+
+Increasing the initial-condition and boundary-condition loss weights improved prediction accuracy on the unseen evaluation dataset. Further training and physics-residual validation are required.
+
+**Note:** These are demonstration results using a normalized cuboidal domain and assumed thermal parameters, not experimental results from an actual turbine blade.
+
+
+## PDE Residual Comparison: Original vs Weighted Model
+
+Both trained models were evaluated at the same 2,000 unseen space-time coordinates.
+
+### Results
+
+| Metric | Original Model | Weighted Model |
+|---|---:|---:|
+| Mean Absolute PDE Residual | 0.022019 | 0.078819 |
+| RMSE PDE Residual | 0.029022 | 0.104483 |
+| Maximum Absolute PDE Residual | 0.140158 | 0.916018 |
+| Relative L2 Prediction Error | 0.394525 | 0.237081 |
+
+### Interpretation
+
+The weighted model achieved better temperature prediction accuracy but produced a larger PDE residual.
+
+The original model showed better physics consistency at the evaluated unseen points.
+
+This demonstrates a trade-off between prediction accuracy and physics consistency. Further loss-weight tuning and training experiments are required.
+
+### Conclusion
+
+A PINN should be evaluated using both prediction error and PDE residual. A lower prediction error alone is not sufficient to establish that the model satisfies the governing physical equation.
+
+## Three-Model Loss Weight Experiment
+
+Three PINN configurations were trained for 1,000 iterations and evaluated using identical unseen-point datasets.
+
+### Loss configurations
+
+| Model | PDE Weight | Initial Condition | Boundary Condition |
+|---|---:|---:|---:|
+| Original | 1.0 | 1.0 | 1.0 |
+| Weighted | 1.0 | 10.0 | 10.0 |
+| Balanced | 1.0 | 3.0 | 3.0 |
+
+### Temperature prediction results
+
+| Model | MAE | RMSE | Relative L2 |
+|---|---:|---:|---:|
+| Original | 0.048401 | 0.066409 | 0.394525 |
+| Weighted | 0.030467 | 0.039907 | 0.237081 |
+| Balanced | 0.048073 | 0.067024 | 0.398183 |
+
+### PDE residual results
+
+| Model | Mean Absolute Residual | RMSE Residual | Maximum Absolute Residual |
+|---|---:|---:|---:|
+| Original | 0.022019 | 0.029022 | 0.140158 |
+| Weighted | 0.078819 | 0.104483 | 0.916018 |
+| Balanced | 0.049191 | 0.064568 | 0.299401 |
+
+### Discussion
+
+The weighted model achieved the lowest temperature prediction error, while the original model achieved the lowest PDE residual.
+
+The balanced model produced intermediate PDE residual values but did not improve temperature prediction accuracy.
+
+These results demonstrate a trade-off between temperature prediction accuracy and physics consistency. Loss-weight selection should consider both metrics.
+
+### Experimental limitations
+
+- The domain is a normalized cuboid, not an actual turbine-blade CAD geometry.
+- Thermal properties are demonstration values.
+- Evaluation uses an analytical reference solution, not experimental turbine data.
+- Results represent individual training runs; multiple random-seed experiments are needed to establish robust conclusions.
