@@ -1,0 +1,208 @@
+import FreeCAD as App
+import Part
+import math
+import os
+
+# Project paths
+ROOT = r"C:\Users\intro\AeroTwin-PINNs"
+OUTPUT_DIR = os.path.join(ROOT, "data", "cad")
+os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+# Parametric design values
+HEIGHT = 100.0
+ROOT_CHORD = 55.0
+TIP_CHORD = 35.0
+ROOT_THICKNESS = 12.0
+TIP_THICKNESS = 7.0
+ROOT_TWIST = 0.0
+TIP_TWIST = 25.0
+SECTION_COUNT = 7
+AIRFOIL_POINTS = 80
+
+CAMBER = 0.04
+CAMBER_POSITION = 0.40
+NOMINAL_THICKNESS = 0.12
+
+
+def naca4412_section(chord, target_thickness, twist, z):
+    """Create one closed, twisted NACA 4412-inspired airfoil section."""
+
+    points = []
+    thickness_scale = target_thickness / (NOMINAL_THICKNESS * chord)
+
+    # Upper surface: trailing edge to leading edge
+    for i in range(AIRFOIL_POINTS + 1):
+        x = 1.0 - float(i) / AIRFOIL_POINTS
+
+        yt = 5.0 * NOMINAL_THICKNESS * (
+            0.2969 * math.sqrt(max(x, 0.0))
+            - 0.1260 * x
+            - 0.3516 * x**2
+            + 0.2843 * x**3
+            - 0.1015 * x**4
+        )
+
+        if x < CAMBER_POSITION:
+            yc = CAMBER / CAMBER_POSITION**2 * (
+                2.0 * CAMBER_POSITION * x - x**2
+            )
+        else:
+            yc = CAMBER / (1.0 - CAMBER_POSITION)**2 * (
+                (1.0 - 2.0 * CAMBER_POSITION)
+                + 2.0 * CAMBER_POSITION * x - x**2
+            )
+
+        y = chord * yc + chord * yt * thickness_scale
+        points.append((x * chord, y))
+
+    # Lower surface: just after leading edge to trailing edge
+    for i in range(1, AIRFOIL_POINTS + 1):
+        x = float(i) / AIRFOIL_POINTS
+
+        yt = 5.0 * NOMINAL_THICKNESS * (
+            0.2969 * math.sqrt(max(x, 0.0))
+            - 0.1260 * x
+            - 0.3516 * x**2
+            + 0.2843 * x**3
+            - 0.1015 * x**4
+        )
+
+        if x < CAMBER_POSITION:
+            yc = CAMBER / CAMBER_POSITION**2 * (
+                2.0 * CAMBER_POSITION * x - x**2
+            )
+        else:
+            yc = CAMBER / (1.0 - CAMBER_POSITION)**2 * (
+                (1.0 - 2.0 * CAMBER_POSITION)
+                + 2.0 * CAMBER_POSITION * x - x**2
+            )
+
+        y = chord * yc - chord * yt * thickness_scale
+        points.append((x * chord, y))
+
+    # Rotate the section around the span axis
+    angle = math.radians(twist)
+    cos_a = math.cos(angle)
+    sin_a = math.sin(angle)
+
+    vectors = []
+    for x, y in points:
+        xr = x * cos_a - y * sin_a
+        yr = x * sin_a + y * cos_a
+        vectors.append(App.Vector(xr, yr, z))
+
+    vectors.append(vectors[0])
+
+    wire = Part.Wire(Part.makePolygon(vectors))
+    return wire
+
+
+# Generate seven sections from root to tip
+sections = []
+
+for i in range(SECTION_COUNT):
+    fraction = float(i) / (SECTION_COUNT - 1)
+
+    chord = ROOT_CHORD + fraction * (TIP_CHORD - ROOT_CHORD)
+    thickness = ROOT_THICKNESS + fraction * (
+        TIP_THICKNESS - ROOT_THICKNESS
+    )
+    twist = ROOT_TWIST + fraction * (TIP_TWIST - ROOT_TWIST)
+    z = fraction * HEIGHT
+
+    section = naca4412_section(chord, thickness, twist, z)
+    sections.append(section)
+
+    print(
+        "Section", i + 1,
+        "| z =", round(z, 2),
+        "| chord =", round(chord, 2),
+        "| thickness =", round(thickness, 2),
+        "| twist =", round(twist, 2)
+    )
+
+
+# Loft the sections into one solid
+blade_shape = Part.makeLoft(sections, True, False)
+
+print("Shape type:", blade_shape.ShapeType)
+print("Valid:", blade_shape.isValid())
+print("Volume:", blade_shape.Volume)
+
+if not blade_shape.isValid() or blade_shape.ShapeType != "Solid":
+    raise RuntimeError("Blade geometry failed solid validation.")
+
+# --------------------------------------------------
+# Platform and dovetail root
+# --------------------------------------------------
+
+# Platform dimensions in mm
+PLATFORM_LENGTH = 65.0
+PLATFORM_WIDTH = 20.0
+PLATFORM_HEIGHT = 11.0
+
+# Center platform beneath the airfoil root
+platform = Part.makeBox(
+    PLATFORM_LENGTH,
+    PLATFORM_WIDTH,
+    PLATFORM_HEIGHT,
+    App.Vector(-5.0, -10.0, -10.5)
+)
+
+print("Platform created:", platform.Volume)
+
+# Dovetail root: trapezoidal cross-section
+# Top width = 30 mm; bottom width = 42 mm
+# Height = 22 mm; thickness = 20 mm
+
+root_points = [
+    App.Vector(12.5, -10.0, -9.5),
+    App.Vector(42.5, -10.0, -9.5),
+    App.Vector(48.5, -10.0, -32.5),
+    App.Vector(6.5, -10.0, -32.5),
+    App.Vector(12.5, -10.0, -9.5)
+]
+
+root_wire = Part.Wire(Part.makePolygon(root_points))
+root_face = Part.Face(root_wire)
+
+root = root_face.extrude(App.Vector(0, 20.0, 0))
+
+print("Dovetail root created:", root.Volume)
+
+# Fuse all three components
+combined_shape = blade_shape.fuse(platform)
+combined_shape = combined_shape.fuse(root)
+combined_shape = combined_shape.removeSplitter()
+
+print("Combined shape type:", combined_shape.ShapeType)
+print("Combined shape valid:", combined_shape.isValid())
+print("Number of solids:", len(combined_shape.Solids))
+print("Combined volume:", combined_shape.Volume)
+
+if not combined_shape.isValid():
+    raise RuntimeError("Combined blade geometry is invalid.")
+
+if combined_shape.ShapeType != "Solid" and len(combined_shape.Solids) != 1:
+    raise RuntimeError("Combined blade is not a single solid.")
+
+# Create FreeCAD document
+doc = App.newDocument("AeroTwin_TB01")
+
+blade = doc.addObject("PartDesign::Feature", "TurbineBlade")
+blade.Label = "AeroTwin-TB01 Parametric Airfoil Blade"
+blade.Shape = combined_shape
+
+doc.recompute()
+
+# Save native FreeCAD model
+fcstd_path = os.path.join(OUTPUT_DIR, "AeroTwin_TB01_complete.FCStd")
+doc.saveAs(fcstd_path)
+
+print("AEROTWIN_BLADE_SUCCESS")
+print("Saved:", fcstd_path)
+
+
+
+
+

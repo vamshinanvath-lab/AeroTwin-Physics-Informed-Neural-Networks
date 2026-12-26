@@ -1,4 +1,3 @@
-
 import sys
 from pathlib import Path
 
@@ -21,6 +20,8 @@ CHECKPOINTS = {
     "original": PROJECT_ROOT / "results" / "deepxde_thermal_pinn-1000.pt",
     "weighted": PROJECT_ROOT / "results" / "deepxde_thermal_weighted-1000.pt",
     "balanced": PROJECT_ROOT / "results" / "deepxde_thermal_balanced-1000.pt",
+    "experiment4": PROJECT_ROOT / "results" / "deepxde_thermal_experiment4-1000.pt",
+    "experiment5": PROJECT_ROOT / "results" / "deepxde_thermal_experiment5-1000.pt",
 }
 
 
@@ -63,21 +64,23 @@ def calculate_residual(model, points):
 
 
 def main():
-    rng = np.random.default_rng(123)
+    rng = np.random.default_rng(42)
 
-    # Identical unseen points for both models.
     points = rng.uniform(
         low=[0.0, 0.0, 0.0, 0.0],
         high=[1.0, 1.0, 1.0, 1.0],
-        size=(2000, 4),
+        size=(10000, 4),
     )
 
-    results = {"x": points[:, 0],
-               "y": points[:, 1],
-               "z": points[:, 2],
-               "t": points[:, 3]}
+    pointwise_results = {
+        "x": points[:, 0],
+        "y": points[:, 1],
+        "z": points[:, 2],
+        "t": points[:, 3],
+    }
 
     comparison = {}
+    worst_points = []
 
     for name, checkpoint in CHECKPOINTS.items():
         if not checkpoint.exists():
@@ -89,28 +92,67 @@ def main():
         model.restore(str(checkpoint))
 
         residual = calculate_residual(model, points)
+        absolute_residual = np.abs(residual)
+
+        if not np.all(np.isfinite(residual)):
+            raise ValueError(
+                f"Non-finite residual values found in {name} model."
+            )
+
+        max_index = int(np.argmax(absolute_residual))
 
         comparison[name] = {
-            "Mean_absolute_residual": np.mean(np.abs(residual)),
+            "Mean_absolute_residual": np.mean(absolute_residual),
+            "Median_absolute_residual": np.median(absolute_residual),
             "RMSE_residual": np.sqrt(np.mean(residual ** 2)),
-            "Maximum_absolute_residual": np.max(np.abs(residual)),
+            "P95_absolute_residual": np.percentile(absolute_residual, 95),
+            "P99_absolute_residual": np.percentile(absolute_residual, 99),
+            "Maximum_absolute_residual": absolute_residual[max_index],
+            "Max_residual_x": points[max_index, 0],
+            "Max_residual_y": points[max_index, 1],
+            "Max_residual_z": points[max_index, 2],
+            "Max_residual_t": points[max_index, 3],
         }
 
-        results[f"{name}_residual"] = residual
+        pointwise_results[f"{name}_residual"] = residual
 
-    print("\n===== PDE RESIDUAL COMPARISON =====")
+        worst_indices = np.argsort(absolute_residual)[-10:][::-1]
+
+        for rank, index in enumerate(worst_indices, start=1):
+            worst_points.append({
+                "model": name,
+                "rank": rank,
+                "x": points[index, 0],
+                "y": points[index, 1],
+                "z": points[index, 2],
+                "t": points[index, 3],
+                "residual": residual[index],
+                "absolute_residual": absolute_residual[index],
+            })
+
+    print("\n===== DETAILED PDE RESIDUAL COMPARISON =====")
 
     comparison_df = pd.DataFrame(comparison).T
     print(comparison_df.to_string())
 
-    output_file = (
-        PROJECT_ROOT / "results" / "pde_residual_comparison.csv"
-    )
+    results_dir = PROJECT_ROOT / "results"
+    results_dir.mkdir(exist_ok=True)
 
-    pd.DataFrame(results).to_csv(output_file, index=False)
+    comparison_file = results_dir / "pde_residual_comparison.csv"
+    pointwise_file = results_dir / "pde_residual_pointwise.csv"
+    worst_file = results_dir / "pde_worst_residual_points.csv"
 
-    print("\nResults saved to:", output_file)
+    comparison_df.to_csv(comparison_file)
+    pd.DataFrame(pointwise_results).to_csv(pointwise_file, index=False)
+    pd.DataFrame(worst_points).to_csv(worst_file, index=False)
+
+    print("\nAll residuals are finite.")
+    print("Summary saved to:", comparison_file)
+    print("Pointwise residuals saved to:", pointwise_file)
+    print("Worst residual points saved to:", worst_file)
 
 
 if __name__ == "__main__":
     main()
+
+

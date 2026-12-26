@@ -1,0 +1,39 @@
+import FreeCAD as App
+import Part
+import Mesh
+import os
+
+ROOT = r"C:\Users\intro\AeroTwin-PINNs"
+CAD_DIR = os.path.join(ROOT, "data", "cad")
+
+input_file = os.path.join(
+    CAD_DIR, "AeroTwin_TB01_complete.FCStd"
+)
+
+doc = App.openDocument(input_file)
+blade = doc.getObject("TurbineBlade")
+
+if blade is None:
+    raise RuntimeError("TurbineBlade object not found.")
+
+shape = blade.Shape
+
+print("Shape valid:", shape.isValid())
+print("Solid count:", len(shape.Solids))
+
+if not shape.isValid() or len(shape.Solids) != 1:
+    raise RuntimeError("CAD geometry validation failed.")
+
+# Export STEP
+step_file = os.path.join(CAD_DIR, "AeroTwin_TB01.step")
+Part.export([blade], step_file)
+
+# Export STL
+stl_file = os.path.join(CAD_DIR, "AeroTwin_TB01.stl")
+Mesh.export([blade], stl_file)
+
+print("STEP exported:", step_file)
+print("STL exported:", stl_file)
+print("AEROTWIN_EXPORT_SUCCESS")
+
+App.closeDocument(doc.Name)

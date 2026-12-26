@@ -1,4 +1,3 @@
-
 import deepxde as dde
 import numpy as np
 
@@ -14,16 +13,17 @@ Q = 0.0
 ALPHA = K / (RHO * CP)
 
 
-def build_training_model(loss_weights=(1.0, 3.0, 3.0)):
+def build_training_model(
+    loss_weights=(1.0, 3.0, 3.0),
+    anchors=None,
+):
     """Create the DeepXDE heat-equation model without training."""
 
-    # 3D spatial domain
     spatial_domain = dde.geometry.Cuboid(
         [0.0, 0.0, 0.0],
         [1.0, 1.0, 1.0],
     )
 
-    # Time domain
     time_domain = dde.geometry.TimeDomain(0.0, 1.0)
 
     geometry = dde.geometry.GeometryXTime(
@@ -31,7 +31,6 @@ def build_training_model(loss_weights=(1.0, 3.0, 3.0)):
         time_domain,
     )
 
-    # Initial temperature distribution
     def initial_temperature(coordinates):
         x = coordinates[:, 0:1]
         y = coordinates[:, 1:2]
@@ -49,7 +48,6 @@ def build_training_model(loss_weights=(1.0, 3.0, 3.0)):
         lambda _, on_initial: on_initial,
     )
 
-    # Zero temperature on spatial boundaries
     def boundary_condition(coordinates, on_boundary):
         return on_boundary
 
@@ -59,10 +57,8 @@ def build_training_model(loss_weights=(1.0, 3.0, 3.0)):
         boundary_condition,
     )
 
-    # Heat-equation residual
     pde = heat_equation_pde(RHO, CP, K, Q)
 
-    # Training dataset
     data = dde.data.TimePDE(
         geometry,
         pde,
@@ -71,9 +67,9 @@ def build_training_model(loss_weights=(1.0, 3.0, 3.0)):
         num_boundary=1000,
         num_initial=1000,
         num_test=1000,
+        anchors=anchors,
     )
 
-    # Neural network
     net = dde.nn.FNN(
         [4, 64, 64, 64, 64, 64, 1],
         "tanh",
@@ -82,8 +78,6 @@ def build_training_model(loss_weights=(1.0, 3.0, 3.0)):
 
     model = dde.Model(data, net)
 
-    # Configurable loss weights:
-    # PDE, initial condition, boundary condition
     model.compile(
         "adam",
         lr=0.001,
@@ -97,13 +91,18 @@ def train_model(
     iterations=1000,
     save_path="results/deepxde_thermal_balanced",
     loss_weights=(1.0, 3.0, 3.0),
+    anchors=None,
 ):
     """Train the PINN and save its checkpoint."""
 
-    model = build_training_model(loss_weights=loss_weights)
+    model = build_training_model(
+        loss_weights=loss_weights,
+        anchors=anchors,
+    )
 
     print("Starting DeepXDE PINN training...")
     print("Loss weights:", loss_weights)
+    print("Additional PDE anchors:", 0 if anchors is None else len(anchors))
 
     losshistory, train_state = model.train(
         iterations=iterations,
@@ -112,7 +111,7 @@ def train_model(
 
     model.save(save_path)
 
-    print("\nDeepXDE training completed.")
+    print("\nDeepXDE PINN training completed.")
     print("Final training step:", train_state.step)
     print("Model saved:", save_path)
 

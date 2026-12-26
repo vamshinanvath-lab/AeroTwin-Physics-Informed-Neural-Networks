@@ -1,0 +1,41 @@
+{
+    "model_name": "AeroTwin-TB01",
+    "geometry_type": "custom_parametric_gas_turbine_blade",
+    "source_unit": "mm",
+    "physical_unit": "m",
+    "bounding_box": {
+        "minimum_mm": [
+            -5.0,
+            -10.0,
+            -32.5
+        ],
+        "maximum_mm": [
+            60.0,
+            14.85825252532959,
+            100.0
+        ],
+        "extent_mm": [
+            65.0,
+            24.85825252532959,
+            132.5
+        ],
+        "extent_m": [
+            0.065,
+            0.02485825252532959,
+            0.1325
+        ]
+    },
+    "mesh": {
+        "vertices": 2783,
+        "faces": 5562,
+        "watertight": true,
+        "volume_mm3": 59876.37060015113
+    },
+    "normalization": {
+        "method": "min_max",
+        "range": [
+            0.0,
+            1.0
+        ]
+    }
+}

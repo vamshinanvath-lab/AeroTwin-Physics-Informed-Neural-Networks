@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
 import { Canvas } from '@react-three/fiber'
@@ -32,105 +31,114 @@ function getTemperatureColor(value) {
   return stops[stops.length - 1].color.clone()
 }
 
-function TurbineBlade({ temperatures }) {
+function TurbineBlade({ data }) {
   const geometry = useMemo(() => {
-    const vertices = []
-    const indices = []
+    if (!data?.vertices || !data?.faces || !data?.temperatures) {
+      return null
+    }
+
+    const vertices = data.vertices
+    const faces = data.faces
+    const temperatures = data.temperatures
+
+    if (
+      vertices.length !== temperatures.length ||
+      faces.length !== data.face_count
+    ) {
+      throw new Error('CAD mesh and temperature data do not match.')
+    }
+
+    const positions = []
     const colors = []
 
-    const sections = 36
-    const pointsPerSection = 48
+    const minimum = Math.min(...temperatures)
+    const maximum = Math.max(...temperatures)
+    const temperatureRange = maximum - minimum
 
-    for (let i = 0; i <= sections; i++) {
-      const t = i / sections
+    // Center and scale the actual CAD model for the Three.js scene.
+    const boundsMin = [Infinity, Infinity, Infinity]
+    const boundsMax = [-Infinity, -Infinity, -Infinity]
 
-      const y = -2.2 + t * 4.4
-      const chord = 0.85 - t * 0.42
-      const thickness = 0.17 * (1 - t * 0.65)
-      const twist = t * 0.45
-
-      for (let j = 0; j < pointsPerSection; j++) {
-        const angle = (j / pointsPerSection) * Math.PI * 2
-
-        const x = chord * Math.cos(angle)
-        const z = thickness * Math.sin(angle)
-
-        const rotatedX =
-          x * Math.cos(twist) - z * Math.sin(twist)
-
-        const rotatedZ =
-          x * Math.sin(twist) + z * Math.cos(twist)
-
-        vertices.push(rotatedX, y, rotatedZ)
-
-        if (temperatures && temperatures.length === 1776) {
-          const min = Math.min(...temperatures)
-          const max = Math.max(...temperatures)
-
-          const normalized =
-            max - min > 1e-12
-              ? (temperatures[i * pointsPerSection + j] - min) /
-                (max - min)
-              : 0.5
-
-          const color = getTemperatureColor(normalized)
-
-          colors.push(color.r, color.g, color.b)
-        }
+    for (const vertex of vertices) {
+      for (let axis = 0; axis < 3; axis++) {
+        boundsMin[axis] = Math.min(boundsMin[axis], vertex[axis])
+        boundsMax[axis] = Math.max(boundsMax[axis], vertex[axis])
       }
     }
 
-    for (let i = 0; i < sections; i++) {
-      for (let j = 0; j < pointsPerSection; j++) {
-        const a = i * pointsPerSection + j
-        const b = i * pointsPerSection + (j + 1) % pointsPerSection
-        const c = (i + 1) * pointsPerSection + j
-        const d =
-          (i + 1) * pointsPerSection +
-          (j + 1) % pointsPerSection
+    const center = boundsMin.map(
+      (value, axis) => (value + boundsMax[axis]) / 2
+    )
 
-        indices.push(a, c, b)
-        indices.push(b, c, d)
-      }
+    const maxExtent = Math.max(
+      ...boundsMax.map((value, axis) => value - boundsMin[axis])
+    )
+
+    const scale = 6.5 / maxExtent
+
+    for (let i = 0; i < vertices.length; i++) {
+      const vertex = vertices[i]
+
+      positions.push(
+        (vertex[0] - center[0]) * scale,
+        (vertex[1] - center[1]) * scale,
+        (vertex[2] - center[2]) * scale
+      )
+
+      const normalized =
+        temperatureRange > 1e-12
+          ? (temperatures[i] - minimum) / temperatureRange
+          : 0.5
+
+      const color = getTemperatureColor(normalized)
+
+      colors.push(color.r, color.g, color.b)
     }
+
+    const indices = faces.flat()
 
     const result = new THREE.BufferGeometry()
 
     result.setAttribute(
       'position',
-      new THREE.Float32BufferAttribute(vertices, 3),
+      new THREE.Float32BufferAttribute(positions, 3)
     )
 
-    if (colors.length === vertices.length) {
-      result.setAttribute(
-        'color',
-        new THREE.Float32BufferAttribute(colors, 3),
-      )
-    }
+    result.setAttribute(
+      'color',
+      new THREE.Float32BufferAttribute(colors, 3)
+    )
 
     result.setIndex(indices)
     result.computeVertexNormals()
+    result.computeBoundingSphere()
 
     return result
-  }, [temperatures])
+  }, [data])
+
+  useEffect(() => {
+    return () => geometry?.dispose()
+  }, [geometry])
+
+  if (!geometry) return null
 
   return (
     <mesh geometry={geometry} castShadow receiveShadow>
       <meshStandardMaterial
-        color={temperatures ? '#ffffff' : '#9ba9b8'}
-        vertexColors={Boolean(temperatures)}
-        metalness={0.35}
-        roughness={0.4}
+        color="#ffffff"
+        vertexColors
+        metalness={0.3}
+        roughness={0.45}
         side={THREE.DoubleSide}
       />
     </mesh>
   )
 }
 
-function Scene({ temperatures }) {
+function Scene({ data }) {
   return (
     <Canvas
-      camera={{ position: [4.5, 2.5, 5.5], fov: 45 }}
+      camera={{ position: [3.8, 2.8, 4.5], fov: 40 }}
       shadows
     >
       <color attach="background" args={['#101923']} />
@@ -145,18 +153,18 @@ function Scene({ temperatures }) {
 
       <pointLight position={[-4, 2, -3]} intensity={1.2} />
 
-      <TurbineBlade temperatures={temperatures} />
+      <TurbineBlade data={data} />
 
       <gridHelper
-        args={[10, 20, '#344454', '#253341']}
-        position={[0, -2.25, 0]}
+        args={[8, 20, '#344454', '#253341']}
+        position={[0, -2.3, 0]}
       />
 
       <OrbitControls
         enableDamping
         dampingFactor={0.08}
-        minDistance={3}
-        maxDistance={12}
+        minDistance={2}
+        maxDistance={10}
       />
 
       <Environment preset="studio" />
@@ -169,27 +177,29 @@ function App() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    fetch('/temperature_field.json')
+    fetch('/aerotwin_temperature_field.json')
       .then((response) => {
         if (!response.ok) {
-          throw new Error('Temperature data file could not be loaded.')
+          throw new Error('AeroTwin temperature data could not be loaded.')
         }
 
         return response.json()
       })
       .then((data) => {
         if (
+          !Array.isArray(data.vertices) ||
+          !Array.isArray(data.faces) ||
           !Array.isArray(data.temperatures) ||
-          data.temperatures.length !== 1776
+          data.vertices.length !== data.temperatures.length ||
+          data.vertices.length !== data.vertex_count ||
+          data.faces.length !== data.face_count
         ) {
-          throw new Error('Temperature data does not match blade geometry.')
+          throw new Error('Invalid CAD geometry or temperature data.')
         }
 
         setTemperatureData(data)
       })
-      .catch((err) => {
-        setError(err.message)
-      })
+      .catch((err) => setError(err.message))
   }, [])
 
   const temperatures = temperatureData?.temperatures
@@ -216,28 +226,32 @@ function App() {
           <p className="eyebrow">INDUSTRIAL DIGITAL TWIN</p>
           <h2>Turbine Blade Thermal Visualization</h2>
           <p className="subtitle">
-            PINN-predicted temperature distribution on the 3D blade
+            Geometry-aware PyTorch PINN temperature distribution
           </p>
         </div>
 
-        <div className="model-tag">3D MODEL · THERMAL DEMO</div>
+        <div className="model-tag">AEROTWIN-TB01 · THERMAL DEMO</div>
       </section>
 
       <section className="workspace">
         <div className="viewer">
           <div className="viewer-label">
-            <span>TEMPERATURE HEATMAP</span>
+            <span>3D TEMPERATURE HEATMAP</span>
             <span>Drag to rotate · Scroll to zoom</span>
           </div>
 
           <div className="canvas-container">
-            <Scene temperatures={temperatures} />
+            {temperatureData && <Scene data={temperatureData} />}
+
+            {!temperatureData && !error && (
+              <p>Loading AeroTwin CAD geometry...</p>
+            )}
           </div>
 
           <div className="viewer-footer">
             <span>Coordinate system: X · Y · Z</span>
             <span>
-              {temperatures ? 'PINN prediction' : 'Loading temperature data'}
+              {temperatures ? 'PyTorch PINN prediction' : 'Loading'}
             </span>
           </div>
         </div>
@@ -245,10 +259,10 @@ function App() {
         <aside className="side-panel">
           <div className="panel-section">
             <p className="eyebrow">MODEL INFORMATION</p>
-            <h3>Turbine Blade</h3>
+            <h3>AeroTwin-TB01</h3>
             <p className="panel-description">
-              Procedural geometry with temperature values predicted by
-              the trained DeepXDE PINN.
+              Actual CAD blade geometry with temperature predictions
+              generated by the trained geometry-aware PyTorch PINN.
             </p>
           </div>
 
@@ -256,7 +270,7 @@ function App() {
 
           <div className="model-property">
             <span>Geometry</span>
-            <strong>Procedural</strong>
+            <strong>CAD / STL</strong>
           </div>
 
           <div className="model-property">
@@ -266,7 +280,7 @@ function App() {
 
           <div className="model-property">
             <span>PINN model</span>
-            <strong>Weighted</strong>
+            <strong>PyTorch</strong>
           </div>
 
           <div className="model-property">
@@ -275,8 +289,17 @@ function App() {
           </div>
 
           <div className="model-property">
+            <span>Faces</span>
+            <strong>{temperatureData?.face_count ?? 'Loading'}</strong>
+          </div>
+
+          <div className="model-property">
             <span>Simulation time</span>
-            <strong>{temperatureData?.simulation_time ?? '--'}</strong>
+            <strong>
+              {temperatureData
+                ? `${temperatureData.simulation_time_seconds} s`
+                : '--'}
+            </strong>
           </div>
 
           <div className="panel-divider" />
@@ -309,22 +332,23 @@ function App() {
           <div className="model-property">
             <span>Minimum prediction</span>
             <strong>
-              {temperatureData?.temperature_min?.toFixed(4) ?? '--'}
+              {temperatureData?.temperature_min?.toFixed(2) ?? '--'} K
             </strong>
           </div>
 
           <div className="model-property">
             <span>Maximum prediction</span>
             <strong>
-              {temperatureData?.temperature_max?.toFixed(4) ?? '--'}
+              {temperatureData?.temperature_max?.toFixed(2) ?? '--'} K
             </strong>
           </div>
 
           <div className="panel-note">
-            <strong>Demonstration limitation</strong>
+            <strong>Synthetic demonstration</strong>
             <p>
-              Normalized coordinates and assumed thermal properties are
-              used. This is not a validated physical turbine simulation.
+              Uses a manufactured heat-equation solution and illustrative
+              thermal properties. Not validated against real turbine
+              operating conditions, CFD, or sensor measurements.
             </p>
           </div>
 
@@ -337,7 +361,7 @@ function App() {
       </section>
 
       <footer className="dashboard-footer">
-        AeroTwin:PINNs · PINN Thermal Demonstration · 2026
+        AeroTwin:PINNs · Geometry-Aware Thermal Demonstration · 2026
       </footer>
     </main>
   )
